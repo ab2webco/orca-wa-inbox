@@ -1143,6 +1143,16 @@ class Almacen {
     if (!cuenta) return
     this.anotarMeta(`sidecar_beat@${cuenta}`, segundos)
     this.anotarMeta(`sidecar_conectado@${cuenta}`, conectado === true ? '1' : '0')
+    // Desde cuando esta sin conexion (`sidecar_desconectado@<cuenta>`): lo anota el primer
+    // latido desconectado y lo borra el primero conectado. Con solo "ahora no" la salud no
+    // distingue un reinicio de 20 s de una linea muerta hace horas (linea-sin-conexion).
+    const llave = `sidecar_desconectado@${cuenta}`
+    if (conectado === true) {
+      this.con.prepare('delete from store_meta where key=?').run(llave)
+    } else {
+      this.con.prepare('insert into store_meta (key,value) values (?,?) ' +
+        'on conflict(key) do nothing').run(llave, segundos)
+    }
   }
 
   /** Una peticion de envio. La usa el sidecar solo en pruebas —quien encola de verdad

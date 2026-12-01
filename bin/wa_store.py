@@ -391,6 +391,21 @@ def ultimo_latido(con, cuenta=None):
         return None
 
 
+DESCONECTADA_LINEA = "sidecar_desconectado@"
+
+
+def desconectada_desde(con, cuenta):
+    """Desde cuando esa linea esta sin conexion, en segundos de epoch, segun su sidecar: lo
+    anota su primer latido desconectado y lo borra el primero conectado. None si esta
+    conectada, si nunca lo anoto (un sidecar de antes) o si el dato no se lee."""
+    if not cuenta:
+        return None
+    try:
+        return int(_meta(con, DESCONECTADA_LINEA + cuenta))
+    except (TypeError, ValueError):
+        return None
+
+
 def linea_conectada(con, cuenta):
     """Si el socket de esa linea esta abierto, segun su sidecar: True, False, o None si
     no lo anoto nunca (un sidecar de antes, o una linea sin sidecar propio)."""

@@ -607,7 +607,9 @@ const esNumero = (v) => typeof v === 'number' && Number.isFinite(v)
  *  `fuera-de-lista` manda sobre todo: la linea late conectada pero no esta anotada en el
  *  almacen (dos sidecars que la anotaron a la vez), y eso es la causa de lo demas.
  *  `sin-salud` es una linea que no se pudo leer (trae `error`): no se sabe si se atiende,
- *  asi que se atiende. `sin-juzgar` manda sobre `sin-tick`: es lo que el dueno ve,
+ *  asi que se atiende. `sin-conexion` es una linea sin socket con WhatsApp
+ *  (`sin_conexion_hace_s`): manda sobre lo de abajo porque es la causa, y sin mensajes
+ *  que lleguen ninguno de los otros la ve (linea-sin-conexion). `sin-juzgar` manda sobre `sin-tick`: es lo que el dueno ve,
  *  mensajes sin respuesta. `tick-incompleto` es un tick que arranca pero no termina entero
  *  (lo que envia revienta): solo con `tick_ok_hace_s`, que un wa-scope de antes no trae. */
 export function lineasSinAtender (salud) {
@@ -619,6 +621,8 @@ export function lineasSinAtender (salud) {
       salida.push({ cuenta: l.cuenta, motivo: 'fuera-de-lista', haceS: null })
     } else if (typeof l.error === 'string') {
       salida.push({ cuenta: l.cuenta, motivo: 'sin-salud', haceS: null })
+    } else if (esNumero(l.sin_conexion_hace_s) && l.sin_conexion_hace_s > LINEA_QUIETA_S) {
+      salida.push({ cuenta: l.cuenta, motivo: 'sin-conexion', haceS: l.sin_conexion_hace_s })
     } else if (esNumero(l.sin_juzgar) && l.sin_juzgar > 0 && esNumero(l.sin_juzgar_hace_s) &&
         l.sin_juzgar_hace_s > LINEA_QUIETA_S) {
       salida.push({ cuenta: l.cuenta, motivo: 'sin-juzgar', haceS: l.sin_juzgar_hace_s })
@@ -871,7 +875,9 @@ export function crearRespaldoTick ({ correr, herramienta, anotar = async () => {
     // racha sin salud es la que avisa.
     if (salud) seguirLineas(salud, pendientes)
     seguirSalud(salud)
-    const lanzadas = pendientes.filter((p) => lanzarTick(p.cuenta)).map((p) => p.cuenta)
+    // Un tick no reconecta un socket: la linea sin conexion la cura el vigia del sidecar.
+    const lanzadas = pendientes.filter((p) => p.motivo !== 'sin-conexion' && lanzarTick(p.cuenta))
+      .map((p) => p.cuenta)
     let revisado = false
     if (!detenido() && (revisadoMs === null || ahora() - revisadoMs >= ATASCO_REVISION_MS)) {
       revisadoMs = ahora()
@@ -945,6 +951,9 @@ const TEXTOS_INCIDENTE = Object.freeze({
     'fuera-de-lista': 'WhatsApp Inbox: la linea {num} esta conectada pero quedo fuera de la lista de ' +
       'lineas activas hace {min} min. El plugin la sigue atendiendo igual; reiniciar Orca suele ' +
       'corregirlo.',
+    'sin-conexion': 'WhatsApp Inbox: la linea {num} lleva {min} min sin conexion con WhatsApp y ' +
+      'no recibe mensajes. El plugin la esta reconectando; si sigue asi, apaga y enciende el ' +
+      'plugin en Orca.',
     'despacho-atascado': 'WhatsApp Inbox: la automatizacion {auto} de Orca lleva {min} min atascada ' +
       'sin arrancar. Mientras tanto el plugin atiende las lineas por su cuenta. Reiniciar Orca ' +
       'suele destrabarla.',
@@ -970,6 +979,9 @@ const TEXTOS_INCIDENTE = Object.freeze({
     'fuera-de-lista': 'WhatsApp Inbox: line {num} is connected but has been outside the list of ' +
       'active lines for {min} min. The plugin keeps attending it anyway; restarting Orca usually ' +
       'fixes it.',
+    'sin-conexion': 'WhatsApp Inbox: line {num} has been without a WhatsApp connection for {min} ' +
+      'min and is not receiving messages. The plugin is reconnecting it; if it stays like this, ' +
+      'turn the plugin off and on in Orca.',
     'despacho-atascado': 'WhatsApp Inbox: the Orca automation {auto} has been stuck without ' +
       'starting for {min} min. Meanwhile the plugin attends the lines on its own. Restarting ' +
       'Orca usually clears it.',
@@ -995,6 +1007,9 @@ const TEXTOS_INCIDENTE = Object.freeze({
     'fuera-de-lista': 'WhatsApp Inbox: a linha {num} esta conectada mas ficou fora da lista de ' +
       'linhas ativas ha {min} min. O plugin continua atendendo-a; reiniciar o Orca costuma ' +
       'corrigir.',
+    'sin-conexion': 'WhatsApp Inbox: a linha {num} esta ha {min} min sem conexao com o WhatsApp e ' +
+      'nao recebe mensagens. O plugin a esta reconectando; se continuar assim, desligue e ligue ' +
+      'o plugin no Orca.',
     'despacho-atascado': 'WhatsApp Inbox: a automacao {auto} do Orca esta travada sem iniciar ha ' +
       '{min} min. Enquanto isso o plugin cuida das linhas por conta propria. Reiniciar o Orca ' +
       'costuma destrava-la.',
@@ -1538,7 +1553,9 @@ const MOTIVO_SESION_CERRADA = 'sesion-cerrada'
  *  nadie obliga a coincidir terminan no coincidiendo. */
 export const SIDECAR_SALIDA = Object.freeze({
   CREDENCIALES_MUERTAS: 3,
-  RENDIDO: 4
+  RENDIDO: 4,
+  // El vigia del sidecar: su linea lleva 5 min sin socket. Es una caida y se relanza.
+  SIN_CONEXION: 5
 })
 
 /** Que significa que el sidecar haya terminado, y que queda escrito para el panel.

@@ -18359,6 +18359,22 @@ def sin_juzgar_de_linea(con, fuente, cuenta, ahora_s):
     return [f["ts"] for f in pendientes_de_linea(con, fuente, cuenta, ahora_s)]
 
 
+# Cuanto puede faltar el latido de un sidecar (late cada segundo) antes de que la linea cuente
+# como sin conexion: tres minutos, el mismo margen que `LINEA_QUIETA_S` del worker.
+LATIDO_VIEJO_S = 180
+
+
+def sin_conexion_hace_s(latido_hace_s, conectada, desconectada_hace_s):
+    """Hace cuanto esa linea no tiene conexion con WhatsApp, o None si la tiene (o no se
+    sabe). Un latido viejo es un sidecar que no corre: cuenta desde ese latido. Uno fresco
+    que dice "desconectada" cuenta desde su primera caida (linea-sin-conexion, W4)."""
+    if latido_hace_s is not None and latido_hace_s > LATIDO_VIEJO_S:
+        return latido_hace_s
+    if conectada is False:
+        return desconectada_hace_s
+    return None
+
+
 def cmd_lineas_salud(con, a):
     """`lineas-salud`: UN objeto JSON, `{"at": <epoch>, "lineas": [...]}`, con una fila por
     linea activa en el orden de `lineas_activas` (la principal primero): `cuenta`,
@@ -18366,7 +18382,8 @@ def cmd_lineas_salud(con, a):
     termino uno entero (`tick_ok_hace_s`, null si nunca: lv3-auditoria, 2), cuantos mensajes
     llegaron y nadie juzgo (`sin_juzgar`) y hace cuanto llego el mas viejo de esos
     (`sin_juzgar_hace_s`, null sin ninguno), y el ultimo latido del sidecar
-    (`latido_hace_s`). Una linea viva que no esta anotada en el almacen lleva ademas
+    (`latido_hace_s`), y hace cuanto esta sin conexion con WhatsApp (`sin_conexion_hace_s`,
+    null conectada: ver `sin_conexion_hace_s`). Una linea viva que no esta anotada en el almacen lleva ademas
     `"fuera_de_lista": true` (linea-fuera-de-lista): se atiende igual, pero es un incidente.
     Una linea que no se pudo leer (una base tomada, un dato roto) sale con `cuenta`,
     `principal` y su `error` corto, y las demas con lo suyo: el fallo de una no deja sin
@@ -18396,7 +18413,11 @@ def cmd_lineas_salud(con, a):
                                                      ahora_s),
                             "sin_juzgar": len(sin),
                             "sin_juzgar_hace_s": edad_s(min(sin) if sin else None, ahora_s),
-                            "latido_hace_s": edad_s(latido, ahora_s)}
+                            "latido_hace_s": edad_s(latido, ahora_s),
+                            "sin_conexion_hace_s": sin_conexion_hace_s(
+                                edad_s(latido, ahora_s),
+                                wa_store.linea_conectada(fuente, cuenta),
+                                edad_s(wa_store.desconectada_desde(fuente, cuenta), ahora_s))}
                 except Exception as exc:
                     fila = {"cuenta": cuenta, "principal": n == 0,
                             "error": (str(exc) or type(exc).__name__)[:200]}

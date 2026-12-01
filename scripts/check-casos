@@ -16655,7 +16655,7 @@ def lineas_salud(home, extra=None):
 
 
 LLAVES_SALUD = {"cuenta", "principal", "tick_hace_s", "tick_ok_hace_s", "sin_juzgar",
-                "sin_juzgar_hace_s", "latido_hace_s"}
+                "sin_juzgar_hace_s", "latido_hace_s", "sin_conexion_hace_s"}
 
 
 print("\nla salud de cada linea (V3)")
@@ -16733,6 +16733,35 @@ if NODE:
         ok("el latido de cada linea es el suyo, no el global que late la otra",
            (s.get(A, {}).get("latido_hace_s") or 0) >= 20 * 60 - 5
            and (s.get(SEGUNDA, {}).get("latido_hace_s") or 0) < 60, f"{s}")
+        # Sin conexion (linea-sin-conexion, W4): un latido viejo es un sidecar que no late, y
+        # uno fresco que dice "desconectada" cuenta desde su primera caida.
+        ok("un latido viejo es una linea sin conexion desde ese latido",
+           (s.get(A, {}).get("sin_conexion_hace_s") or 0) >= 20 * 60 - 5, f"{s.get(A)}")
+        ok("una linea latiendo y sin marca de desconexion esta conectada",
+           s.get(SEGUNDA, {}).get("sin_conexion_hace_s") is None, f"{s.get(SEGUNDA)}")
+        cap = sqlite3.connect(pathlib.Path(home) / ".wa-inbox" / "capture.db")
+        try:
+            for llave, valor in ((f"sidecar_conectado@{SEGUNDA}", "0"),
+                                 (f"sidecar_desconectado@{SEGUNDA}", str(ahora_s - 10 * 60))):
+                cap.execute("insert into store_meta (key,value) values (?,?) on conflict(key) "
+                            "do update set value=excluded.value", (llave, valor))
+            cap.commit()
+        finally:
+            cap.close()
+        b = salud().get(SEGUNDA, {})
+        ok("latiendo pero desconectada: cuenta desde su primera caida",
+           b.get("sin_conexion_hace_s") is not None
+           and 10 * 60 - 5 <= b["sin_conexion_hace_s"] <= 10 * 60 + 60, f"{b}")
+        cap = sqlite3.connect(pathlib.Path(home) / ".wa-inbox" / "capture.db")
+        try:
+            cap.execute("update store_meta set value='1' where key=?",
+                        (f"sidecar_conectado@{SEGUNDA}",))
+            cap.execute("delete from store_meta where key=?", (f"sidecar_desconectado@{SEGUNDA}",))
+            cap.commit()
+        finally:
+            cap.close()
+        ok("y al reconectar vuelve a null", salud().get(SEGUNDA, {}).get("sin_conexion_hace_s")
+           is None, f"{salud().get(SEGUNDA)}")
         ok("leerla no escribe nada en la base",
            hashlib.sha256(ruta_db.read_bytes()).hexdigest() == antes_db)
         ok("una linea parada no es un error: sale 0", lineas_salud(home)[0].returncode == 0)
