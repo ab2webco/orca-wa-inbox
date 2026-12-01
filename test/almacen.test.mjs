@@ -974,6 +974,23 @@ console.log('\nlinea-viva V8: el latido y la conexion de cada linea')
   ok('control: B conectada y latiendo vuelve a estar viva',
     pregunta(casa, `wa_store.sidecar_vivo(con, ${JSON.stringify(B)})`) === 'True',
     pregunta(casa, `wa_store.sidecar_vivo(con, ${JSON.stringify(B)})`))
+
+  // Desde cuando esta sin conexion (linea-sin-conexion, W3/W4): lo anota el primer latido
+  // desconectado, los siguientes no lo mueven, y conectar lo borra. Sin esto la salud solo
+  // sabe "ahora no" y no puede decir "hace 17 horas".
+  const desde = (cuenta) => pregunta(casa, `wa_store.desconectada_desde(con, ${JSON.stringify(cuenta)})`)
+  ok('conectada no tiene hora de caida', desde(B) === 'None', desde(B))
+  alm.latir(ahora - 10 * 60 * 1000, { cuenta: B, conectado: false })
+  ok('el primer latido desconectado anota desde cuando',
+    meta(`sidecar_desconectado@${B}`) === String(Math.floor((ahora - 10 * 60 * 1000) / 1000)),
+    meta(`sidecar_desconectado@${B}`))
+  alm.latir(ahora, { cuenta: B, conectado: false })
+  ok('los siguientes no la mueven: sigue siendo la primera',
+    desde(B) === String(Math.floor((ahora - 10 * 60 * 1000) / 1000)), desde(B))
+  ok('y es de ESA linea: A no se entera', desde(A) === 'None', desde(A))
+  alm.latir(ahora, { cuenta: B, conectado: true })
+  ok('conectar la borra', meta(`sidecar_desconectado@${B}`) === undefined && desde(B) === 'None',
+    `${meta(`sidecar_desconectado@${B}`)} ${desde(B)}`)
   alm.cerrar()
 
   // Una linea cuyo sidecar no arranco nunca desde que los sidecars anotan por linea:

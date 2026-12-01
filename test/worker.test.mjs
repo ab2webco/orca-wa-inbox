@@ -191,6 +191,20 @@ console.log('\nworker: linea-viva V4 — el respaldo del tick por linea')
   ok('fuera-de-lista: solo con true; sin la marca nada cambia',
     lineasSinAtender({ lineas: [sana(L1, { fuera_de_lista: 'si' }), sana(L2, { fuera_de_lista: false })] })
       .length === 0)
+  // linea-sin-conexion (W5): el 2026-11-30 la linea quedo 17 h sin socket. El tick corria
+  // y no llegaba nada que juzgar, asi que ningun motivo de antes la veia.
+  ok('sin-conexion: una linea sin conexion pasado el margen es un incidente aunque este al dia',
+    JSON.stringify(lineasSinAtender({ lineas: [sana(L1), sana(L2, { sin_conexion_hace_s: LINEA_QUIETA_S + 20 })] })
+      .map((l) => [l.cuenta, l.motivo, l.haceS])) ===
+      JSON.stringify([[L2, 'sin-conexion', LINEA_QUIETA_S + 20]]))
+  ok('sin-conexion: un reinicio corto de la conexion no',
+    lineasSinAtender({ lineas: [sana(L1, { sin_conexion_hace_s: 40 }), sana(L2, { sin_conexion_hace_s: null })] })
+      .length === 0)
+  ok('sin-conexion: manda sobre sin-juzgar y sin-tick (es la causa); fuera-de-lista manda sobre ella',
+    JSON.stringify(lineasSinAtender({ lineas: [
+      sana(L1, { sin_conexion_hace_s: 999, tick_hace_s: null, sin_juzgar: 2, sin_juzgar_hace_s: 400 }),
+      sana(L2, { sin_conexion_hace_s: 999, fuera_de_lista: true })] }).map((l) => l.motivo)) ===
+      JSON.stringify(['sin-conexion', 'fuera-de-lista']))
 
   /** La CLI de mentira del respaldo: `responder(args)` devuelve el stdout, un Error que
    *  rechaza, o una promesa que la prueba resuelve cuando quiere. */
@@ -244,6 +258,19 @@ console.log('\nworker: linea-viva V4 — el respaldo del tick por linea')
       ticks(llamadas).length === 2, JSON.stringify(ticks(llamadas)))
     soltar()
     await r.enVuelo()
+  }
+
+  {
+    // Un tick no reconecta un socket: la linea sin conexion se sigue como incidente, sin tick.
+    const { correr, llamadas } = correrDe((args) => args[0] === 'lineas-salud'
+      ? saludDe(sana(L1, { sin_conexion_hace_s: 900, tick_hace_s: null })) : { ok: true })
+    const r = crearRespaldoTick({ correr, herramienta, anotar: async () => {} })
+    const v = await r.vuelta()
+    await r.enVuelo()
+    ok('sin-conexion: no lanza el tick de respaldo de esa linea',
+      ticks(llamadas).length === 0 && v.lanzadas.length === 0, JSON.stringify(llamadas))
+    ok('sin-conexion: pero queda como incidente de la linea, con su motivo',
+      r.estado()?.[L1]?.motivo === 'sin-conexion', JSON.stringify(r.estado()))
   }
 
   {
@@ -597,6 +624,13 @@ console.log('\nworker: linea-viva V5 — el incidente llega al dueno y al panel'
       /fuera de la lista de lineas activas/.test(fuera('es')) && /reiniciar Orca/i.test(fuera('es')) &&
       /outside the list of active lines/.test(fuera('en')) && /fora da lista de linhas ativas/.test(fuera('pt')),
       `${fuera('es')} | ${fuera('en')} | ${fuera('pt')}`)
+    const sinConexion = (idioma) => textoDeIncidente(idioma, aviso({ motivo: 'sin-conexion' }))
+    ok('sin-conexion: su propio texto, con la linea, los minutos y que el plugin la reconecta',
+      /\+15550000001/.test(sinConexion('es')) && /25 min/.test(sinConexion('es')) &&
+      /sin conexion con WhatsApp/.test(sinConexion('es')) && /reconect/i.test(sinConexion('es')) &&
+      /without a WhatsApp connection/.test(sinConexion('en')) &&
+      /sem conexao com o WhatsApp/.test(sinConexion('pt')),
+      `${sinConexion('es')} | ${sinConexion('en')} | ${sinConexion('pt')}`)
     const atasco = textoDeIncidente('es', aviso({ cuenta: null, motivo: 'despacho-atascado',
       automatizaciones: ['WhatsApp: every minute (no agent)'] }))
     ok('V5: el atasco de Orca nombra la automatizacion y que reiniciar Orca la destraba',
@@ -2437,6 +2471,17 @@ console.log('\nworker: un sidecar que se rindio deja escrito por que')
   const sinLinea = clasificarSalida({ code: SIDECAR_SALIDA.RENDIDO, signal: null, estado: {} })
   ok('sin motivo escrito no se inventa uno', sinLinea.error.code === 'sidecar-cayo',
     JSON.stringify(sinLinea))
+}
+
+console.log('\nworker: el sidecar que se fue sin conexion se relanza')
+{
+  const { clasificarSalida, SIDECAR_SALIDA } = await import('../main.mjs')
+  // El vigia del sidecar (linea-sin-conexion, W1): no es una credencial muerta ni un
+  // rendido, es la caida que un proceso nuevo cura. Tiene que ir por el reinicio.
+  const estado = { motivo: 'socket-caido',
+    error: { code: 'socket-caido', detail: 'sin conexion hace 5 min; el sidecar se reinicia' } }
+  const r = clasificarSalida({ code: SIDECAR_SALIDA.SIN_CONEXION, signal: null, estado })
+  ok('sin conexion es una caida, y una caida se relanza', r.tipo === 'caida', JSON.stringify(r))
 }
 
 // ───────── la salida nunca tapa la sesion cerrada ─────────

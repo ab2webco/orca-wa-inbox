@@ -155,7 +155,11 @@ export const SALIDA = Object.freeze({
   // Un cierre que reintentar no cura (403/411/440) se repitio hasta el tope. El motivo
   // ya salio por stdout; el worker lo deja escrito y NO relanza, porque relanzar es
   // exactamente el reintento que se acaba de agotar.
-  RENDIDO: 4
+  RENDIDO: 4,
+  // El vigia (`decidirVigia`): la linea vinculada lleva `VIGIA_SIN_CONEXION_MS` sin socket
+  // abierto. El worker lo toma como una caida y relanza: un proceso nuevo es lo que curo la
+  // linea que el 2026-11-30 quedo 17 h viva y sin conexion, sin que nadie se enterara.
+  SIN_CONEXION: 5
 })
 
 /** El codigo con que sale el sidecar tras un cierre, o `null` si sigue vivo. Pura,
@@ -164,6 +168,24 @@ export function salidaTrasCierre (decision) {
   if (decision.reconectar) return null
   if (decision.borrarCredenciales) return SALIDA.CREDENCIALES_MUERTAS
   return SALIDA.RENDIDO
+}
+
+/** Cuanto puede estar una linea vinculada sin socket abierto antes de que el sidecar se
+ *  vaya para que el worker lo relance. Baileys reconecta solo con su backoff (tope 30 s):
+ *  cinco minutos son varios intentos suyos, y una caida de red corta no llega. */
+export const VIGIA_SIN_CONEXION_MS = 5 * 60 * 1000
+
+/** Si el sidecar se va por estar sin conexion. Pura, como `decidirTrasCierre`.
+ *
+ *  Solo una linea VINCULADA (`cuenta`) y que no esta emparejando: sin cuenta, o con un QR
+ *  dentro del plazo, la falta de socket es la espera normal de que alguien escanee, y
+ *  relanzar le cambiaria el QR en la cara. */
+export function decidirVigia ({ cuenta, conectado, desconectadoDesdeMs, ultimoQrMs, ahoraMs }) {
+  const salir = Boolean(cuenta) && conectado !== true &&
+    typeof desconectadoDesdeMs === 'number' &&
+    ahoraMs - desconectadoDesdeMs >= VIGIA_SIN_CONEXION_MS &&
+    !(typeof ultimoQrMs === 'number' && ahoraMs - ultimoQrMs < VIGIA_SIN_CONEXION_MS)
+  return { salir }
 }
 
 const BACKOFF_BASE_MS = 1000
@@ -675,6 +697,10 @@ async function iniciar () {
   // dueno que WhatsApp rechazo un mensaje que nunca lo vio es peor que tardar.
   let socket = null
   let conectado = false
+  // Desde cuando no hay socket abierto (null conectado) y el ultimo QR: los mira el vigia.
+  // Arranca contando: un proceso nuevo que nunca llega a conectar tambien esta caido.
+  let desconectadoDesdeMs = Date.now()
+  let ultimoQrMs = null
   // Lo que WhatsApp dice de la restriccion de esta linea, y la compuerta del envio.
   const restriccion = crearRestriccion()
   const emitirRestriccion = (mensaje) => {
@@ -770,12 +796,14 @@ async function iniciar () {
         // exponencial esta para una caida de red, no para la rotacion esperada del QR.
         intento = intentoTrasEvento(intento, 'qr')
         rotacion += 1
+        ultimoQrMs = Date.now()
         emitirQr(qr, rotacion)
         return
       }
       if (connection === 'open') {
         intento = intentoTrasEvento(intento, 'open')
         conectado = true
+        desconectadoDesdeMs = null
         emitirConexion('open')
         // Si la linea ya estaba restringida al conectar, el aviso no vuelve a llegar solo.
         consultarRestriccion({ sock, restriccion, emitir: emitirRestriccion, emitirError })
@@ -833,6 +861,7 @@ async function iniciar () {
       }
       if (connection === 'close') {
         conectado = false
+        if (desconectadoDesdeMs === null) desconectadoDesdeMs = Date.now()
         const statusCode = lastDisconnect?.error?.output?.statusCode
         intento = intentoTrasEvento(intento, 'close')
         cierres = repetidosTrasCierre(cierres, statusCode)
@@ -1143,6 +1172,18 @@ async function iniciar () {
   }, 60 * 60 * 1000)
   if (typeof podaTimer.unref === 'function') podaTimer.unref()
 
+  // El vigia: una linea vinculada que lleva rato sin socket se va, y el worker la relanza.
+  // Baileys reintenta solo tras un `close`, pero si el socket muere sin `close`, o el
+  // reintento se traba, nada vuelve a intentar y el proceso queda vivo sin conexion.
+  const vigiaTimer = setInterval(() => {
+    if (!decidirVigia({ cuenta, conectado, desconectadoDesdeMs, ultimoQrMs,
+      ahoraMs: Date.now() }).salir) return
+    const minutos = Math.round((Date.now() - desconectadoDesdeMs) / 60000)
+    emitirError(MOTIVO.SOCKET_CAIDO, `sin conexion hace ${minutos} min; el sidecar se reinicia`)
+    terminar(SALIDA.SIN_CONEXION)
+  }, LATIDO_LINEA_MS)
+  if (typeof vigiaTimer.unref === 'function') vigiaTimer.unref()
+
   /** Irse con un codigo que el worker sabe leer (`SALIDA`). Lo ultimo que se emitio
    *  tiene que llegar antes: la escritura vacia resuelve cuando stdout ya entrego todo
    *  lo anterior, y recien ahi se sale. */
@@ -1150,6 +1191,7 @@ async function iniciar () {
     clearInterval(salidaTimer)
     clearInterval(lineaTimer)
     clearInterval(podaTimer)
+    clearInterval(vigiaTimer)
     almacen.cerrar()
     process.stdout.write('', () => process.exit(codigo ?? 1))
   }

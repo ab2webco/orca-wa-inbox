@@ -17,7 +17,8 @@ import { decidirTrasCierre, calcularEsperaMs, intentoTrasEvento, mensajeQr, qrVe
   PARCHES_DE_LIBRETA, CIERRES_REPETIDOS_TOPE, CIERRES_VENTANA_MS,
   QR_ROTACION_MS, QR_VIGENCIA_MS, SALIDA, LATIDO_LINEA_MS, mensajeLatido,
   ALMACEN_LATIDO_MS, anotarLinea, LINEA_SECUNDARIA_ENV, CUENTA_PREVIA_ENV, rutaRegistro,
-  authDeSocket, curarLinea, versionDeWhatsApp, consultarRestriccion, anotarRestriccion
+  authDeSocket, curarLinea, versionDeWhatsApp, consultarRestriccion, anotarRestriccion,
+  decidirVigia, VIGIA_SIN_CONEXION_MS
 } from '../sidecar/src/index.js'
 import { crearCacheDeReintentos, crearRestriccion } from '../sidecar/src/envio.js'
 import { crearRegistro, FALLO_DE_DESCIFRADO } from '../sidecar/src/registro.js'
@@ -218,6 +219,42 @@ console.log('\nsidecar: el latido que prueba que la linea sigue viva')
   // Un latido no lleva nada de nadie: termina en storage, que lee el panel.
   ok('y nada mas', Object.keys(m).sort().join(',') === 'conectado,ts,type',
     JSON.stringify(m))
+}
+
+console.log('\nsidecar: el vigia sale cuando la linea lleva rato sin conexion')
+{
+  // Medido el 2026-11-30: el socket se cayo a las 19:16 y el proceso siguio vivo 17 h sin
+  // reconectar. Apagar y encender el plugin lo curo: un proceso nuevo alcanza.
+  const A = 'pn:15550000001'
+  const t0 = 1_800_000_000_000
+  const caida = { cuenta: A, conectado: false, desconectadoDesdeMs: t0, ultimoQrMs: null }
+  ok('cinco minutos, ni mas ni menos que un tropiezo de red',
+    VIGIA_SIN_CONEXION_MS === 5 * 60 * 1000, String(VIGIA_SIN_CONEXION_MS))
+  ok('una linea vinculada sin conexion pasado el plazo sale',
+    decidirVigia({ ...caida, ahoraMs: t0 + VIGIA_SIN_CONEXION_MS }).salir === true)
+  ok('antes del plazo no: la reconexion de Baileys todavia esta en su turno',
+    decidirVigia({ ...caida, ahoraMs: t0 + VIGIA_SIN_CONEXION_MS - 1 }).salir === false)
+  ok('conectada nunca sale',
+    decidirVigia({ ...caida, conectado: true, ahoraMs: t0 + 99 * VIGIA_SIN_CONEXION_MS })
+      .salir === false)
+  ok('sin linea vinculada no sale: esta esperando que escaneen el QR',
+    decidirVigia({ ...caida, cuenta: null, ahoraMs: t0 + 99 * VIGIA_SIN_CONEXION_MS })
+      .salir === false)
+  ok('con un QR reciente tampoco: esta emparejando',
+    decidirVigia({ ...caida, ultimoQrMs: t0 + 2 * VIGIA_SIN_CONEXION_MS,
+      ahoraMs: t0 + 2 * VIGIA_SIN_CONEXION_MS + 1000 }).salir === false)
+  ok('un QR viejo no la tapa',
+    decidirVigia({ ...caida, ultimoQrMs: t0 - 1, ahoraMs: t0 + 2 * VIGIA_SIN_CONEXION_MS })
+      .salir === true)
+  ok('sin hora de caida no hay nada que medir',
+    decidirVigia({ ...caida, desconectadoDesdeMs: null, ahoraMs: t0 + 99 * VIGIA_SIN_CONEXION_MS })
+      .salir === false)
+  ok('sale con su propio codigo, que no es 0, 1, 3 ni 4',
+    SALIDA.SIN_CONEXION === 5, JSON.stringify(SALIDA))
+  // El reloj que la mira existe y sale por `terminar`, que drena stdout antes de irse.
+  const fuente = readFileSync(new URL('../sidecar/src/index.js', import.meta.url), 'utf8')
+  ok('un reloj del sidecar le pregunta al vigia y sale con SIN_CONEXION',
+    /decidirVigia\(\{[^}]*\}\)\.salir[\s\S]{0,400}terminar\(SALIDA\.SIN_CONEXION\)/.test(fuente))
 }
 
 console.log('\nsidecar: el backoff crece y tiene tope')
