@@ -16950,6 +16950,14 @@ def bloques_de_nuevos(nuevos):
     return bloques
 
 
+def cmd_caso_probar(con, a):
+    """`caso probar`: the exceptions a draft would raise on its way out, the same fixed
+    floor `caso propuesta` notes. The case agent used to import `wa_reglas` from the
+    installed plugin to find out, which wrote a `__pycache__` there and made Orca stop the
+    plugin; this answers it without touching that folder. Jev's verdict is not part of it."""
+    return [{"exceptions": wa_reglas.excepciones(a.texto, wa_reglas.SALIDA)}]
+
+
 def cmd_caso_nuevos(con, a):
     """`caso nuevos <id>`: lo que llego al chat del caso despues del mensaje que lo abrio
     (WAINBOX-120), en el momento en que se pide. Solo lee."""
@@ -19293,6 +19301,12 @@ def main():
                             f"the case (the latest {NUEVOS_MAX}), read now: newer messages "
                             "can change or cancel the request, so read them before acting")
     c.add_argument("id", type=int); c.set_defaults(fn=cmd_caso_nuevos)
+
+    c = caso("probar", help="checks a draft reply against the fixed rules (money, "
+                            "credential, commitment) and names the ones it raises; reads "
+                            "nothing and changes nothing")
+    c.add_argument("texto", help="the draft, as it would go out")
+    c.set_defaults(fn=cmd_caso_probar)
 
     try:
         a = ap.parse_args()

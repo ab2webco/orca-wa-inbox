@@ -40,6 +40,7 @@ board, and anyone else gets `E_NOT_OWNER`.
     "$WA/wa-scope" caso ver <id> --json         # stage, route, Jev's verdict, and `hilo`
     "$WA/wa-scope" voice "<chat_jid>" --json    # tone and instructions for that chat
     "$WA/wa-scope" caso clasificar <id> --clase <card|alert|doubtful> --prioridad <p> --actor agente
+    "$WA/wa-scope" caso probar "<draft>" --json   # money/commitment/credential it would raise
     "$WA/wa-scope" caso propuesta <id> --tipo <responder|trabajar|escalar|descartar> --actor agente ...
     # escalar with a drafted customer text: --respuesta "<customer text>" (the only thing
     # that goes out when the owner approves) --instrucciones "<one question for the owner>"
