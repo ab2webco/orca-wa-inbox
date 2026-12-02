@@ -22348,6 +22348,29 @@ if NODE:
         os.environ.clear()
         os.environ.update(antes_th)
 
+# `caso probar`: the case agent checks a draft against the fixed rules without importing
+# the plugin's code. Importing it from the installed folder wrote a `__pycache__` there and
+# Orca stopped the plugin (2026-12-01).
+with tempfile.TemporaryDirectory() as home:
+    pyc = WA_SCOPE.parent / "__pycache__"
+    antes = sorted(pyc.iterdir()) if pyc.exists() else None
+    con_reglas = js(home, "caso", "probar",
+                    "Le entregamos el viernes a las 3pm, son 200 dolares")
+    ok("caso probar names the rules a draft raises",
+       con_reglas == [{"exceptions": ["money", "commitment"]}], f"{con_reglas}")
+    limpio = js(home, "caso", "probar", "Gracias, ya lo revisamos y te confirmamos")
+    ok("caso probar on a clean draft raises nothing", limpio == [{"exceptions": []}],
+       f"{limpio}")
+    ok("caso probar needs no case and no actor",
+       corre(home, "caso", "probar", "hola").returncode == 0)
+    ok("caso probar writes no bytecode next to the plugin's code",
+       (sorted(pyc.iterdir()) if pyc.exists() else None) == antes)
+    guia = (RAIZ / "harness" / "skills" / "whatsapp-soporte" / "SKILL.md").read_text()
+    ok("the case guide tells the agent to use caso probar and not to import the plugin",
+       "caso probar" in guia and "Never import" in guia)
+    ok("COMMANDS.md lists caso probar",
+       "caso probar" in (RAIZ / "harness" / "COMMANDS.md").read_text())
+
 print(f"\n{pruebas - len(fallos)}/{pruebas} en verde")
 if fallos:
     sys.exit(1)

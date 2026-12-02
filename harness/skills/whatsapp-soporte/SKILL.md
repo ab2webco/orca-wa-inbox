@@ -69,6 +69,8 @@ line.
    (`stray_quotes`, `internal_marker`, `internal_name`, `too_long`, `several_addressees`)
    are in "How a reply reads". Rewrite to fix exactly that and never repeat the rejected
    claim.
+   To check a draft for `money`, `commitment` and `credential` before proposing it,
+   `"$WA/wa-scope" caso probar "<text>" --json` names the ones it raises.
 4. **One decision.** In `recibido`, classify first (`CLASSIFICATION.md`):
    `caso clasificar <id> --clase <card|alert|doubtful> --prioridad <none|low|medium|high|urgent> --actor agente`.
    Nothing to attend to: `caso mover <id> cerrado --motivo "<why>" --actor agente`.
@@ -185,6 +187,9 @@ or `several_addressees` comes back to you: rewrite it to fix exactly that.
 - Say a message was sent. You only leave a proposal; the plugin sends it.
 - Repeat a credential. A case with one never reaches you; if you see one, say that it
   exists and nothing more.
+- Import, run or write anything inside the plugin's folder (`$WA`) other than its
+  commands. Never import its Python modules: a stray file there stops the plugin.
+  To check a draft, use `caso probar`.
 
 ## When it needs the owner
 
